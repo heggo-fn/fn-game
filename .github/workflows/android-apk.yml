@@ -61,5 +61,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-$(date +%Y%m%d-%H%M)"
+          TAG="apk-$(date +%Y%m%d)-${{ github.run_number }}"
           gh release create "$TAG" out/ApexPharaoh.apk --title "Apex Pharaoh APK $TAG" --notes "Built from commit ${{ github.sha }}. Download ApexPharaoh.apk on the phone and install it."
