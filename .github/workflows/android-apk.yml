@@ -81,4 +81,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="apk-$(date +%Y%m%d)-${{ github.run_number }}"
-          gh release create "$TAG" out/ApexPharaoh.apk --title "Apex Pharaoh APK $TAG" --notes "Built from commit ${{ github.sha }}. Download ApexPharaoh.apk on the phone and install it."
+          # Draft on purpose: this APK is signed with a throwaway key until it is re-signed with the
+          # permanent key and published (tools/resign-release.sh), so it must never be public first.
+          gh release create "$TAG" out/ApexPharaoh.apk --draft --title "Apex Pharaoh APK $TAG" --notes "Built from commit ${{ github.sha }}. Signed with the permanent Apex Pharaoh key."
