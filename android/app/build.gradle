@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.heggo.apexpharaoh'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.heggo.apexpharaoh'
+        minSdk 23
+        targetSdk 34
+        versionCode 351
+        versionName '3.51'
+    }
+
+    // The CI job generates a keystore and passes its path and password in env.
+    // Without them the build falls back to the debug signature, which is fine for testing only.
+    signingConfigs {
+        release {
+            def ks = System.getenv('KEYSTORE_PATH')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASS')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'apex'
+                keyPassword System.getenv('KEY_PASS') ?: System.getenv('KEYSTORE_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('KEYSTORE_PATH') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
