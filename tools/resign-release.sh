@@ -56,5 +56,8 @@ UP=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
   "https://uploads.github.com/repos/$REPO/releases/$REL_ID/assets?name=$ASSET")
 CODE=$(printf '%s' "$UP" | tail -1)
 [ "$CODE" = "201" ] || { echo "upload failed (HTTP $CODE): $(printf '%s' "$UP" | head -c 300)"; exit 1; }
-echo "re-signed $TAG with the permanent key ($GOT)"
+# Publish only now that the asset carries the permanent signature.
+curl -sS -f -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/json" \
+  -d '{"draft": false}' "https://api.github.com/repos/$REPO/releases/$REL_ID" > /dev/null
+echo "re-signed and published $TAG with the permanent key ($GOT)"
 rm -rf "$WORK"
