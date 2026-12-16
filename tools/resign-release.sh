@@ -39,13 +39,22 @@ GOT=$(apksigner verify --print-certs signed.apk | sed -n 's/.*SHA-256 digest: //
 [ "$GOT" = "$EXPECT" ] || { echo "refusing to publish: certificate is $GOT"; exit 1; }
 
 # Replace the asset in place so the existing download link keeps working.
-ASSET_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
-  "https://api.github.com/repos/$REPO/releases/tags/$TAG" \
-  | python3 -c 'import json,sys;print([a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]=="'"$ASSET"'"][0])')
-curl -sS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
-  "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID"
-curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/vnd.android.package-archive" \
+# Upload through the numeric release id: the /releases/tags/... upload route answers
+# "Multipart form data required" for a raw binary body.
+REL_JSON=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+  "https://api.github.com/repos/$REPO/releases/tags/$TAG")
+REL_ID=$(printf '%s' "$REL_JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+ASSET_ID=$(printf '%s' "$REL_JSON" \
+  | python3 -c 'import json,sys;ids=[a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]=="'"$ASSET"'"];print(ids[0] if ids else "")')
+if [ -n "$ASSET_ID" ]; then
+  curl -sS -f -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+    "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID" > /dev/null
+fi
+UP=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
+  -H "Content-Type: application/vnd.android.package-archive" \
   --data-binary @signed.apk \
-  "https://uploads.github.com/repos/$REPO/releases/tags/$TAG/assets?name=$ASSET" > /dev/null
+  "https://uploads.github.com/repos/$REPO/releases/$REL_ID/assets?name=$ASSET")
+CODE=$(printf '%s' "$UP" | tail -1)
+[ "$CODE" = "201" ] || { echo "upload failed (HTTP $CODE): $(printf '%s' "$UP" | head -c 300)"; exit 1; }
 echo "re-signed $TAG with the permanent key ($GOT)"
 rm -rf "$WORK"
