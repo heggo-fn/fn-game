@@ -32,14 +32,25 @@ jobs:
           cp game/index.html android/app/src/main/assets/index.html
           ls -la android/app/src/main/assets
 
-      - name: Make a signing key
+      # The app has ONE permanent signing key. Every build must use it, or the update
+      # cannot install over the previous version and the player loses local progress.
+      # Certificate SHA-256: 5e95545dbd5ea4e05bd3b82948809202dbcb690741f97aea878184f7fe866187
+      # Secrets: APEX_KEYSTORE_B64 (the .jks, base64) and APEX_KEY_PASS (its password).
+      - name: Set up the signing key
+        env:
+          APEX_KEYSTORE_B64: ${{ secrets.APEX_KEYSTORE_B64 }}
+          APEX_KEY_PASS: ${{ secrets.APEX_KEY_PASS }}
         run: |
-          PASS="${{ secrets.APEX_KEY_PASS }}"
-          if [ -z "$PASS" ]; then PASS=$(openssl rand -hex 12); echo "::warning::No APEX_KEY_PASS secret set, so this build uses a NEW temporary key. It installs and runs, but a later build signed with a different key cannot update over it: uninstall first. For anything he keeps, set the APEX_KEYSTORE_B64 and APEX_KEY_PASS secrets."; fi
-          echo "KEYSTORE_PASS=$PASS" >> $GITHUB_ENV
-          echo "KEY_ALIAS=apex" >> $GITHUB_ENV
+          if [ -z "$APEX_KEYSTORE_B64" ] || [ -z "$APEX_KEY_PASS" ]; then
+            echo "::error::Missing repository secrets APEX_KEYSTORE_B64 / APEX_KEY_PASS. Refusing to build with a throwaway key: the APK would not install over the current one."
+            exit 1
+          fi
+          printf '%s' "$APEX_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/apex.keystore"
+          echo "KEYSTORE_PASS=$APEX_KEY_PASS" >> $GITHUB_ENV
+          echo "KEY_PASS=$APEX_KEY_PASS" >> $GITHUB_ENV
+          echo "KEY_ALIAS=apex-pharaoh" >> $GITHUB_ENV
           echo "KEYSTORE_PATH=$RUNNER_TEMP/apex.keystore" >> $GITHUB_ENV
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/apex.keystore" -alias apex -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=Apex Pharaoh, O=Heggo Games, C=EG"
+          keytool -list -keystore "$RUNNER_TEMP/apex.keystore" -storepass "$APEX_KEY_PASS" | grep -q 'apex-pharaoh' && echo "Keystore loaded, alias apex-pharaoh present"
 
       - name: Build the APK
         working-directory: android
@@ -50,6 +61,12 @@ jobs:
           mkdir -p out
           cp android/app/build/outputs/apk/release/app-release.apk out/ApexPharaoh.apk
           ls -la out
+
+      - name: Check the signature is the permanent key
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
+          "$APKSIGNER" verify --print-certs out/ApexPharaoh.apk | grep -i 'SHA-256 digest' | head -1
+          "$APKSIGNER" verify --print-certs out/ApexPharaoh.apk | grep -qi '5e95545dbd5ea4e05bd3b82948809202dbcb690741f97aea878184f7fe866187' && echo 'Signed with the permanent Apex Pharaoh key' || { echo '::error::The APK is not signed with the permanent key'; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
