@@ -25,8 +25,17 @@ ALIAS="${KEY_ALIAS:-apex-pharaoh}"
 
 WORK=$(mktemp -d)
 cd "$WORK"
-curl -sSL -o in.apk "https://github.com/$REPO/releases/download/$TAG/$ASSET"
 cp "$KEY_PASS_FILE" pass2.txt
+
+# Read the release through the API and download the asset the same way: a draft release
+# (which is what CI publishes) is not reachable at the public download URL.
+# /releases/tags/<tag> does not return drafts, so scan the release list instead.
+curl -sS -f -H "Authorization: Bearer $GH_TOKEN" \
+  "https://api.github.com/repos/$REPO/releases?per_page=40" -o rels.json
+REL_ID=$(TAG="$TAG" python3 -c 'import json,os;rs=json.load(open("rels.json"));print([r["id"] for r in rs if r["tag_name"]==os.environ["TAG"]][0])')
+DL_ID=$(TAG="$TAG" python3 -c 'import json,os;rs=json.load(open("rels.json"));r=[x for x in rs if x["tag_name"]==os.environ["TAG"]][0];print([a["id"] for a in r["assets"] if a["name"]=="'"$ASSET"'"][0])')
+curl -sS -f -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+  -o in.apk "https://api.github.com/repos/$REPO/releases/assets/$DL_ID"
 
 zip -q -d in.apk "META-INF/*"
 zipalign -f -p 4 in.apk aligned.apk
@@ -41,11 +50,7 @@ GOT=$(apksigner verify --print-certs signed.apk | sed -n 's/.*SHA-256 digest: //
 # Replace the asset in place so the existing download link keeps working.
 # Upload through the numeric release id: the /releases/tags/... upload route answers
 # "Multipart form data required" for a raw binary body.
-REL_JSON=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
-  "https://api.github.com/repos/$REPO/releases/tags/$TAG")
-REL_ID=$(printf '%s' "$REL_JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
-ASSET_ID=$(printf '%s' "$REL_JSON" \
-  | python3 -c 'import json,sys;ids=[a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]=="'"$ASSET"'"];print(ids[0] if ids else "")')
+ASSET_ID="$DL_ID"
 if [ -n "$ASSET_ID" ]; then
   curl -sS -f -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
     "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID" > /dev/null
